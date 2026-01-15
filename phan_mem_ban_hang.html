@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>1993 FOOD - QUẢN LÝ CHUYÊN NGHIỆP</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #d35400; --secondary: #2c3e50; --success: #27ae60;
+            --danger: #c0392b; --bg: #f4f7f6; --sidebar: #1a1a1a;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { margin: 0; background: var(--bg); display: flex; height: 100vh; overflow: hidden; }
+
+        /* Sidebar */
+        .sidebar { width: 200px; background: var(--sidebar); color: white; display: flex; flex-direction: column; flex-shrink: 0; }
+        .sidebar-header { padding: 25px 15px; font-size: 1.3rem; font-weight: bold; text-align: center; color: var(--primary); border-bottom: 1px solid #333; }
+        .nav-item { padding: 15px 20px; cursor: pointer; border-bottom: 1px solid #222; }
+        .nav-item.active { background: var(--primary); }
+
+        .main-content { flex: 1; overflow-y: auto; padding: 20px; }
+        .section { display: none; }
+        .section.active { display: block; }
+
+        /* Bán hàng */
+        .order-layout { display: grid; grid-template-columns: 1fr 1fr 380px; gap: 15px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+        .card-btn { background: white; padding: 15px 5px; text-align: center; border-radius: 10px; border: 1px solid #ddd; cursor: pointer; font-size: 0.85rem; transition: 0.2s; }
+        .card-btn:hover { background: #eee; }
+        .card-btn.busy { background: var(--primary); color: white; border: none; }
+        .card-btn.active { border: 3px solid var(--secondary); }
+
+        /* Hóa đơn */
+        .bill-box { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: sticky; top: 0; display: flex; flex-direction: column; height: fit-content; max-height: 95vh; }
+        .bill-items { overflow-y: auto; flex: 1; margin: 15px 0; min-height: 150px; }
+        .item-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px dashed #eee; padding-bottom: 8px; }
+        .qty-controls button { width: 25px; height: 25px; border: 1px solid #ddd; background: #fff; cursor: pointer; border-radius: 4px; }
+        .btn-pay { width: 100%; padding: 15px; background: var(--success); color: white; border: none; border-radius: 10px; font-weight: bold; cursor: pointer; font-size: 1rem; }
+        
+        .discount-box { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid #eee; }
+        .discount-input { width: 60px; padding: 5px; text-align: center; border: 1px solid #ddd; border-radius: 5px; }
+
+        /* Báo cáo & Cài đặt */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: white; padding: 20px; border-radius: 12px; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .table-wrapper { background: white; border-radius: 12px; padding: 10px; margin-top: 15px; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; border-bottom: 1px solid #eee; text-align: left; font-size: 0.9rem; }
+        .btn-del { color: var(--danger); cursor: pointer; font-weight: bold; border: none; background: none; }
+
+        @media (max-width: 992px) {
+            body { flex-direction: column; }
+            .sidebar { width: 100%; flex-direction: row; height: 60px; overflow-x: auto; }
+            .sidebar-header { display: none; }
+            .order-layout { grid-template-columns: 1fr; }
+            .bill-box { position: static; max-height: none; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="sidebar-header">1993 FOOD</div>
+        <div class="nav-item active" onclick="switchTab('sales', this)">🏠 Bán hàng</div>
+        <div class="nav-item" onclick="switchTab('reports', this)">📈 Báo cáo</div>
+        <div class="nav-item" onclick="switchTab('settings', this)">⚙️ Cài đặt</div>
+    </div>
+
+    <div class="main-content">
+        <div id="sales" class="section active">
+            <div class="order-layout">
+                <div>
+                    <h4>Sơ đồ bàn</h4>
+                    <div id="table-list" class="grid"></div>
+                </div>
+                <div>
+                    <h4>Menu</h4>
+                    <div id="menu-list" class="grid"></div>
+                </div>
+                <div class="bill-box">
+                    <h3 id="bill-title">Chọn bàn...</h3>
+                    <div id="bill-content" class="bill-items"></div>
+                    
+                    <div class="discount-box">
+                        <span>Giảm giá (%)</span>
+                        <input type="number" id="discount-val" class="discount-input" value="0" min="0" max="100" onchange="renderAll()">
+                    </div>
+
+                    <div style="font-size: 1.2rem; font-weight: bold; color: var(--primary); display: flex; justify-content: space-between; border-top: 2px solid #eee; padding-top: 10px;">
+                        <span>CẦN THANH TOÁN:</span>
+                        <span id="bill-total-val">0đ</span>
+                    </div>
+                    <button class="btn-pay" style="margin-top:10px" onclick="payAndPrint()">🖨️ THANH TOÁN & IN</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="reports" class="section">
+            <div style="display:flex; justify-content: space-between; align-items: center;">
+                <h2>Báo cáo chi tiết</h2>
+                <input type="date" id="date-filter" onchange="renderDailyReport()" style="padding:10px; border-radius:8px; border:1px solid #ddd">
+            </div>
+            <div class="stats-grid">
+                <div class="stat-card"><h3>Doanh thu</h3><p id="day-rev" style="color:var(--success); font-size:1.5rem; font-weight:bold;">0đ</p></div>
+                <div class="stat-card"><h3>Chi phí</h3><p id="day-cost" style="color:var(--danger); font-size:1.5rem; font-weight:bold;">0đ</p></div>
+                <div class="stat-card"><h3>Lợi nhuận</h3><p id="day-profit" style="color:var(--secondary); font-size:1.5rem; font-weight:bold;">0đ</p></div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1.5fr 1fr; gap: 20px;">
+                <div class="table-wrapper">
+                    <h4>Lịch sử đơn hàng</h4>
+                    <table>
+                        <thead><tr><th>Giờ</th><th>Bàn</th><th>Tiền</th><th>Xóa</th></tr></thead>
+                        <tbody id="table-history"></tbody>
+                    </table>
+                </div>
+                <div class="table-wrapper">
+                    <h4>Chi tiết chi phí</h4>
+                    <table>
+                        <thead><tr><th>Nội dung</th><th>Tiền</th><th>Xóa</th></tr></thead>
+                        <tbody id="table-costs"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="table-wrapper" style="margin-top:20px;">
+                <h3>Biểu đồ tăng trưởng tháng</h3>
+                <canvas id="monthlyChart" height="100"></canvas>
+            </div>
+        </div>
+
+        <div id="settings" class="section">
+            <div class="stats-grid">
+                <div class="stat-card" style="text-align:left">
+                    <h4>Thêm món mới</h4>
+                    <input type="text" id="menu-name" placeholder="Tên món" style="width:100%; padding:10px; margin-bottom:10px">
+                    <input type="number" id="menu-price" placeholder="Giá bán" style="width:100%; padding:10px; margin-bottom:10px">
+                    <button onclick="addMenu()" style="width:100%; background:var(--primary); color:white; border:none; padding:10px; border-radius:5px; cursor:pointer">Lưu món</button>
+                    <hr>
+                    <h4>Danh sách thực đơn</h4>
+                    <div id="menu-manage" class="table-wrapper"></div>
+                </div>
+                <div class="stat-card" style="text-align:left">
+                    <h4>Nhập chi phí (Mua hàng/Tiền điện...)</h4>
+                    <input type="text" id="exp-name" placeholder="Lý do chi" style="width:100%; padding:10px; margin-bottom:10px">
+                    <input type="number" id="exp-val" placeholder="Số tiền" style="width:100%; padding:10px; margin-bottom:10px">
+                    <button onclick="addExpense()" style="width:100%; background:var(--danger); color:white; border:none; padding:10px; border-radius:5px; cursor:pointer">Lưu phiếu chi</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('1993food_v11')) || { menu: [], history: [], costs: [] };
+        let tables = Array.from({length: 15}, (_, i) => ({ id: i + 1, cart: [], discount: 0 }));
+        let currentTableId = null;
+        let chartObj = null;
+
+        function saveDB() { localStorage.setItem('1993food_v11', JSON.stringify(db)); }
+
+        function switchTab(id, el) {
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            el.classList.add('active');
+            if(id === 'reports') {
+                document.getElementById('date-filter').valueAsDate = new Date();
+                renderDailyReport();
+                renderMonthlyChart();
+            }
+            if(id === 'settings') renderMenuManage();
+            renderAll();
+        }
+
+        function renderAll() {
+            // Hiển thị sơ đồ bàn
+            document.getElementById('table-list').innerHTML = tables.map(t => `
+                <div class="card-btn ${t.id === currentTableId ? 'active' : ''} ${t.cart.length > 0 ? 'busy' : ''}" onclick="selectTable(${t.id})">
+                    <b>Bàn ${t.id}</b><br><small>${t.cart.length} món</small>
+                </div>`).join('');
+
+            // Hiển thị menu
+            document.getElementById('menu-list').innerHTML = db.menu.map(m => `
+                <div class="card-btn" onclick="addToCart('${m.name}', ${m.price})">
+                    <b>${m.name}</b><br>${m.price.toLocaleString()}đ
+                </div>`).join('');
+
+            let table = tables.find(t => t.id === currentTableId);
+            let billHtml = ""; let subtotal = 0;
+
+            if(table) {
+                document.getElementById('bill-title').innerText = "Hóa đơn Bàn " + table.id;
+                
+                // Đồng bộ giá trị discount từ bộ nhớ bàn ra ô nhập
+                if(arguments.length === 0) document.getElementById('discount-val').value = table.discount || 0;
+                table.discount = parseInt(document.getElementById('discount-val').value) || 0;
+
+                if(table.cart.length > 0) {
+                    table.cart.forEach((c) => {
+                        subtotal += c.price * c.qty;
+                        billHtml += `
+                            <div class="item-row">
+                                <div style="flex:1"><b>${c.name}</b></div>
+                                <div class="qty-controls" style="display:flex; align-items:center; gap:5px">
+                                    <button onclick="updateQty('${c.name}', -1)">-</button>
+                                    <span style="min-width:20px; text-align:center">${c.qty}</span>
+                                    <button onclick="updateQty('${c.name}', 1)">+</button>
+                                    <button onclick="removeFromCart('${c.name}')" style="color:red; margin-left:5px">✕</button>
+                                </div>
+                                <div style="min-width:80px; text-align:right; font-weight:bold">${(c.price * c.qty).toLocaleString()}đ</div>
+                            </div>`;
+                    });
+                } else { billHtml = "<p style='text-align:center; color:#999; margin-top:30px'>Bàn trống</p>"; }
+            }
+            
+            let discountAmount = (subtotal * table.discount) / 100;
+            let finalTotal = subtotal - discountAmount;
+
+            document.getElementById('bill-content').innerHTML = billHtml;
+            document.getElementById('bill-total-val').innerText = finalTotal.toLocaleString() + "đ";
+        }
+
+        function selectTable(id) { currentTableId = id; renderAll(); }
+
+        function addToCart(name, price) {
+            if(!currentTableId) return alert("Vui lòng chọn bàn trước!");
+            let table = tables.find(t => t.id === currentTableId);
+            let item = table.cart.find(c => c.name === name);
+            if(item) item.qty++; else table.cart.push({name, price, qty: 1});
+            renderAll();
+        }
+
+        function updateQty(name, delta) {
+            let table = tables.find(t => t.id === currentTableId);
+            let item = table.cart.find(c => c.name === name);
+            if (item) {
+                item.qty += delta;
+                if (item.qty <= 0) removeFromCart(name);
+            }
+            renderAll();
+        }
+
+        function removeFromCart(name) {
+            let table = tables.find(t => t.id === currentTableId);
+            table.cart = table.cart.filter(c => c.name !== name);
+            renderAll();
+        }
+
+        function printReceipt(table, subtotal, discountPercent, finalTotal) {
+            const printWindow = window.open('', '_blank', 'width=400,height=600');
+            const now = new Date().toLocaleString('vi-VN');
+            const discountAmount = (subtotal * discountPercent) / 100;
+            
+            let itemsHtml = table.cart.map(c => `
+                <tr>
+                    <td style="padding:5px 0">${c.name}<br><small>${c.qty} x ${c.price.toLocaleString()}</small></td>
+                    <td style="text-align:right">${(c.price * c.qty).toLocaleString()}</td>
+                </tr>`).join('');
+
+            printWindow.document.write(`
+                <html><head><style>
+                    body { font-family: sans-serif; width: 80mm; margin: 0 auto; padding: 10px; font-size: 13px; line-height:1.4; }
+                    .center { text-align: center; }
+                    .line { border-top: 1px dashed #000; margin: 8px 0; }
+                    table { width: 100%; border-collapse: collapse; }
+                    .bold { font-weight: bold; }
+                </style></head>
+                <body onload="window.print(); window.close();">
+                    <h2 class="center" style="margin-bottom:5px">1993 FOOD</h2>
+                    <p class="center" style="margin:0">HÓA ĐƠN THANH TOÁN</p>
+                    <div class="line"></div>
+                    <p>Bàn: ${table.id} <br> Giờ: ${now}</p>
+                    <div class="line"></div>
+                    <table>${itemsHtml}</table>
+                    <div class="line"></div>
+                    <table style="width:100%">
+                        <tr><td>Tổng tiền:</td><td style="text-align:right">${subtotal.toLocaleString()}đ</td></tr>
+                        <tr><td>Giảm giá (${discountPercent}%):</td><td style="text-align:right">-${discountAmount.toLocaleString()}đ</td></tr>
+                        <tr class="bold" style="font-size:16px"><td>THANH TOÁN:</td><td style="text-align:right">${finalTotal.toLocaleString()}đ</td></tr>
+                    </table>
+                    <div class="line"></div>
+                    <p class="center">Cảm ơn & Hẹn gặp lại!</p>
+                </body></html>`);
+            printWindow.document.close();
+        }
+
+        function payAndPrint() {
+            let table = tables.find(t => t.id === currentTableId);
+            if(!table || table.cart.length === 0) return alert("Bàn trống!");
+            
+            let subtotal = table.cart.reduce((s, c) => s + (c.price * c.qty), 0);
+            let discountPercent = table.discount;
+            let finalTotal = subtotal - (subtotal * discountPercent / 100);
+            
+            db.history.push({ 
+                date: new Date().toISOString(), 
+                table: table.id, 
+                total: finalTotal,
+                details: [...table.cart] 
+            });
+            saveDB();
+            printReceipt(table, subtotal, discountPercent, finalTotal);
+            table.cart = [];
+            table.discount = 0;
+            renderAll();
+        }
+
+        // --- Báo cáo ---
+        function renderDailyReport() {
+            let date = document.getElementById('date-filter').value;
+            let dayHist = db.history.filter(h => h.date.startsWith(date));
+            let dayCost = db.costs.filter(c => c.date.startsWith(date));
+            let rev = dayHist.reduce((s, h) => s + h.total, 0);
+            let cost = dayCost.reduce((s, c) => s + c.total, 0);
+            document.getElementById('day-rev').innerText = rev.toLocaleString() + "đ";
+            document.getElementById('day-cost').innerText = cost.toLocaleString() + "đ";
+            document.getElementById('day-profit').innerText = (rev - cost).toLocaleString() + "đ";
+            document.getElementById('table-history').innerHTML = dayHist.map((h, i) => `
+                <tr onclick="alert('Chi tiết: \\n${h.details.map(d => '- '+d.name+' x'+d.qty).join('\\n')}')" style="cursor:pointer">
+                    <td>${new Date(h.date).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</td>
+                    <td>Bàn ${h.table}</td>
+                    <td>${h.total.toLocaleString()}</td>
+                    <td><button class="btn-del" onclick="event.stopPropagation(); deleteHistory(${i})">X</button></td>
+                </tr>`).join('');
+            document.getElementById('table-costs').innerHTML = dayCost.map((c, i) => `
+                <tr><td>${c.name}</td><td>${c.total.toLocaleString()}</td>
+                <td><button class="btn-del" onclick="deleteCost(${i})">X</button></td></tr>`).join('');
+        }
+
+        function renderMonthlyChart() {
+            const months = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"];
+            let revData = Array(12).fill(0), costData = Array(12).fill(0);
+            db.history.forEach(h => { let m = new Date(h.date).getMonth(); revData[m] += h.total; });
+            db.costs.forEach(c => { let m = new Date(c.date).getMonth(); costData[m] += c.total; });
+            if(chartObj) chartObj.destroy();
+            chartObj = new Chart(document.getElementById('monthlyChart'), {
+                type: 'bar',
+                data: { labels: months, datasets: [{ label: 'Doanh thu', data: revData, backgroundColor: '#27ae60' }, { label: 'Chi phí', data: costData, backgroundColor: '#c0392b' }] }
+            });
+        }
+
+        function addMenu() {
+            let n = document.getElementById('menu-name').value, p = parseInt(document.getElementById('menu-price').value);
+            if(n && p) { db.menu.push({name: n, price: p}); saveDB(); renderMenuManage(); renderAll(); }
+        }
+        function renderMenuManage() {
+            document.getElementById('menu-manage').innerHTML = `<table>` + db.menu.map((m, i) => `
+                <tr><td>${m.name}</td><td>${m.price.toLocaleString()}</td>
+                <td><button class="btn-del" onclick="deleteMenu(${i})">Xóa</button></td></tr>`).join('') + `</table>`;
+        }
+        function addExpense() {
+            let n = document.getElementById('exp-name').value, v = parseInt(document.getElementById('exp-val').value);
+            if(n && v) { db.costs.push({date: new Date().toISOString(), name: n, total: v}); saveDB(); alert("Đã lưu chi phí!"); }
+        }
+        function deleteMenu(i) { db.menu.splice(i, 1); saveDB(); renderMenuManage(); renderAll(); }
+        function deleteHistory(i) { if(confirm("Xóa đơn hàng?")) { db.history.splice(i, 1); saveDB(); renderDailyReport(); } }
+        function deleteCost(i) { db.costs.splice(i, 1); saveDB(); renderDailyReport(); }
+
+        renderAll();
+    </script>
+</body>
+</html>
